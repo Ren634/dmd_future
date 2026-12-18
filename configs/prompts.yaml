@@ -1,0 +1,96 @@
+F01:
+  prompt: A ball falls onto a flat floor. Side view, locked camera, entire motion visible, single continuous shot.
+  camera: fixed
+  specified: false
+F02:
+  prompt: A ball falls from a low shelf onto the floor. Side view, locked camera, single continuous shot.
+  camera: fixed
+  specified: true
+  pair: height
+F03:
+  prompt: A ball falls from a high shelf onto the floor. Side view, locked camera, single continuous shot.
+  camera: fixed
+  specified: true
+  pair: height
+F04:
+  prompt: A cube drops onto a horizontal platform. Side view, locked camera, entire motion visible.
+  camera: fixed
+  specified: false
+R01:
+  prompt: A ball rolls across a level tabletop. Wide side view, locked camera, single continuous shot.
+  camera: fixed
+  specified: false
+R02:
+  prompt: A ball rolls slowly across a level tabletop. Wide side view, locked camera, single continuous shot.
+  camera: fixed
+  specified: true
+  pair: speed
+R03:
+  prompt: A ball rolls quickly across a level tabletop. Wide side view, locked camera, single continuous shot.
+  camera: fixed
+  specified: true
+  pair: speed
+R04:
+  prompt: A cylinder rolls down a ramp onto a level surface. Side view, locked camera.
+  camera: fixed
+  specified: false
+B01:
+  prompt: A rubber ball drops and bounces on a hard floor. Wide side view, locked camera.
+  camera: fixed
+  specified: true
+B02:
+  prompt: A tennis ball bounces on a court. Wide side view, locked camera, entire motion visible.
+  camera: fixed
+  specified: true
+B03:
+  prompt: A basketball hits a vertical wall and bounces back. Wide side view, locked camera.
+  camera: fixed
+  specified: true
+B04:
+  prompt: A small ball falls onto a slanted board and rebounds. Side view, locked camera.
+  camera: fixed
+  specified: true
+C01:
+  prompt: Two balls roll toward one another on a level surface. Wide side view, locked camera.
+  camera: fixed
+  specified: false
+C02:
+  prompt: A moving ball strikes a stationary cube on a tabletop. Wide side view, locked camera.
+  camera: fixed
+  specified: true
+C03:
+  prompt: A rolling ball approaches a row of standing wooden blocks. Wide side view, locked camera.
+  camera: fixed
+  specified: false
+C04:
+  prompt: Two toy cars approach an intersection on a tabletop. Overhead view, locked camera.
+  camera: fixed
+  specified: false
+K01:
+  prompt: A ball rests on a table in a furnished room. The camera pans slowly to the left.
+  camera: moving
+  specified: true
+  pair: pan
+K02:
+  prompt: A ball rests on a table in a furnished room. The camera pans slowly to the right.
+  camera: moving
+  specified: true
+  pair: pan
+K03:
+  prompt: A ball rolls across a table in a furnished room. The camera tracks the ball from the side.
+  camera: moving
+  specified: true
+  pair: tracking
+K04:
+  prompt: A ball rolls across a table in a furnished room. The camera moves slowly forward.
+  camera: moving
+  specified: true
+  pair: tracking
+F90:
+  prompt: A plain orange ball drops onto a gray floor. Locked side camera, single continuous shot.
+  camera: fixed
+  specified: false
+R90:
+  prompt: A blue sphere rolls across a wooden tabletop. Wide side view, locked camera.
+  camera: fixed
+  specified: false

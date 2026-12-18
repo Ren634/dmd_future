@@ -1,0 +1,4 @@
+extends: pilot.yaml
+reason: 逆サンプリングと分け、最初に加噪した同一の Toy 状態からの読み出しを検証する。
+probe:
+  modes: [forward]

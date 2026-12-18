@@ -1,0 +1,6 @@
+extends: small.yaml
+stage: reference
+width: 832
+height: 480
+analysis:
+  floors: {x0: 0.00000145, y0: 0.00000435, dx: 0.00000289, dy: 0.00000869, fall_time: 0.00390625, contact_time: 0.00390625}

@@ -1,0 +1,16 @@
+/set_env/
+/.venv/
+*.sif
+/runs/
+/models/
+/vendor/
+/test_runs/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.pyc
+*.safetensors
+*.pt
+*.mp4
+/weights/

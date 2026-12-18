@@ -1,0 +1,48 @@
+seed: 20261218
+width: 256
+height: 256
+frames: 81
+fps: 16
+device: cuda
+methods: [T, T4, S, S+R]
+prompts: prompts.yaml
+models:
+  teacher: weights/Wan2.1-T2V-1.3B-Diffusers
+  student: weights/dmd2_t2v_vipe/0001000
+  adapter: weights/adapters/wan21/seed_42/checkpoint-300
+  teacher_steps: 50
+  cfg: 5.0
+  shift: 5.0
+strengths: [1.0, 0.5]
+identity: true
+positive_branches: 2
+features:
+  layers: [14]
+  steps: [] # T の分岐点を実ステップへ変換した後に設定
+measurement:
+  min_confidence: 0.5
+  min_frames: 5
+  initial_frames: 5
+  contact_px: 3
+  min_bg_points: 8
+  cut_threshold: 0.4
+analysis:
+  repeats: 2000
+  seed: 42
+  min_parents: 2
+  crossed: false
+  floors: {x0: 0.00001526, y0: 0.00001526, dx: 0.00003052, dy: 0.00003052, fall_time: 0.00390625, contact_time: 0.00390625}
+  prediction_gain: 0.1
+  min_factors: 5
+  min_valid_rate: 0.8
+  max_invalid: 0.25
+  max_censored: 0.5
+probe:
+  modes: [forward, inverse]
+  integrators: [euler, heun]
+  steps: [20, 100]
+  scenes: 40
+  layers: [14]
+  targets: [height, vx]
+  regularization: [0.001, 0.1]
+  seed: 741

@@ -1,0 +1,6 @@
+extends: common.yaml
+stage: small
+conditions: [F01, R01, B01, K01]
+parents: 5
+points: [0.02, student, 0.35, 0.90]
+branches: 3

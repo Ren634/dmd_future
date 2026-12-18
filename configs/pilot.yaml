@@ -1,0 +1,6 @@
+extends: common.yaml
+stage: pilot
+conditions: [F01, F02, F03, F04, R01, R02, R03, R04, B01, B02, B03, B04, C01, C02, C03, C04, K01, K02, K03, K04]
+parents: 8
+points: [0.02, student, 0.15, 0.35, 0.65, 0.90]
+branches: 3

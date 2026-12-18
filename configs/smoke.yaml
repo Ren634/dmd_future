@@ -1,0 +1,7 @@
+extends: common.yaml
+stage: smoke
+conditions: [F90, R90]
+parents: 2
+points: [student, 0.65]
+branches: 2
+strengths: [1.0]
