@@ -48,6 +48,7 @@ def _scatter(ax, method, tables, times):
         if row["method"] == method
         and row["group"] != "aux"
         and row["rho"] is not None
+        and times.get(row["factor"], {}).get("rank_factor", True)
         and times.get(row["factor"], {}).get("tau") is not None
     ]
     for group, (color, symbol) in GROUP.items():

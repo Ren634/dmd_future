@@ -233,6 +233,7 @@ def _distribution(t, s, kind, labels):
 def _ordinary(tables, design, data, info, floor, min_parents, specified, labels):
     """Use ordinary outputs only. Keep pairing for all contrasts and sensitivities."""
     var, fixed, paired, split = {}, {}, {}, {}
+    contrasts = defaultdict(dict)
     common = np.logical_and.reduce([np.isfinite(x[..., 0]) for x in data.values()])
     for method, values in data.items():
         _, variance, n = _moments(values[design.c[..., None], design.p], 2)
@@ -244,19 +245,23 @@ def _ordinary(tables, design, data, info, floor, min_parents, specified, labels)
             for a, b in (("F02", "F03"), ("R02", "R03")):
                 if {a, b} <= design.c_index.keys():
                     contrast = means[:, design.c_index[b], 0] - means[:, design.c_index[a], 0]
-                    tables["ordinal"].append(
-                        {
-                            **info,
-                            "method": method,
-                            "from": a,
-                            "to": b,
-                            **_interval("change", contrast),
-                        }
-                    )
+                    contrasts[a, b][method] = contrast
         fixed[method] = np.where(n >= min_parents, variance, np.nan)
         for mask, target in ((common, paired), (design.first_half, split)):
             _, variance, count = _moments(np.where(mask[..., None], values, np.nan), 1)
             target[method] = np.where(count >= min_parents, variance, np.nan)
+    for (a, b), contrasts_by_method in contrasts.items():
+        for method, contrast in contrasts_by_method.items():
+            tables["ordinal"].append(
+                {
+                    **info,
+                    "method": method,
+                    "from": a,
+                    "to": b,
+                    **_interval("change", contrast),
+                    **_interval("vs_teacher", contrast - contrasts_by_method["T"]),
+                }
+            )
     ratios, changes = {}, {}
     for method in sorted(data.keys() - {"T"}):
         meta = {**info, "method": method}
@@ -386,11 +391,24 @@ def _branched(tables, design, x, grid, info, floor, min_parents):
 
 
 def _correlations(
-    tables, groups, times, ratios, min_factors, min_valid_rate, max_invalid, max_censored
+    tables,
+    groups,
+    times,
+    ratios,
+    min_factors,
+    min_valid_rate,
+    max_invalid,
+    max_censored,
+    rank_factors,
 ):
-    selected = {
-        name for name, draws in times.items() if groups[name] != "aux" and np.isfinite(draws[0])
-    }
+    eligible = {name for name, group in groups.items() if group != "aux"}
+    if rank_factors is not None:
+        if not rank_factors or not set(rank_factors) <= eligible:
+            raise ValueError("rank_factors must select known non-auxiliary factors")
+        eligible = set(rank_factors)
+    for row in tables["times"]:
+        row["rank_factor"] = row["factor"] in eligible
+    selected = {name for name, draws in times.items() if name in eligible and np.isfinite(draws[0])}
     split = {
         (row["factor"], row["method"]): row["rho"]
         for row in tables["ratio_sensitivity"]
@@ -407,13 +425,13 @@ def _correlations(
     applicable = set()
     counts = defaultdict(Counter)
     for row in tables["coverage"]:
-        if row["group"] == "aux" or not row["applicable"]:
+        if row["factor"] not in eligible or not row["applicable"]:
             continue
         if row["role"] == "branch" and row["method"] == "T" and row["strength"] == 1:
             applicable.add(row["factor"])
         elif row["role"] != "ordinary":
             continue
-        key = row["role"], row["method"]
+        key = row["role"], row["method"], row["factor"]
         counts[key]["valid"] += row["valid"]
         counts[key]["applicable"] += row["applicable"]
     censored = sum(
@@ -423,8 +441,12 @@ def _correlations(
     censored_rate = censored / len(applicable) if applicable else None
     for method, data in sorted(ratios.items()):
         min_rate = min(
-            counts[key]["valid"] / counts[key]["applicable"] if counts[key] else 0.0
-            for key in (("ordinary", method), ("ordinary", "T"), ("branch", "T"))
+            (
+                count["valid"] / count["applicable"]
+                for (role, group, factor), count in counts.items()
+                if group in {"T", method} and factor in selected
+            ),
+            default=0.0,
         )
         quality = {
             "method": method,
@@ -583,6 +605,7 @@ def summarize(
     min_valid_rate=0.8,
     max_invalid=0.25,
     max_censored=0.5,
+    rank_factors=None,
 ):
     """Aggregate typed, one-row-per-video-and-factor records; no model access.
 
@@ -757,6 +780,14 @@ def summarize(
             ratios[method][factor] = rho
     _matched_diagnostics(tables, floors or {}, min_parents, min_valid_rate)
     _correlations(
-        tables, groups, times, ratios, min_factors, min_valid_rate, max_invalid, max_censored
+        tables,
+        groups,
+        times,
+        ratios,
+        min_factors,
+        min_valid_rate,
+        max_invalid,
+        max_censored,
+        rank_factors,
     )
     return tables

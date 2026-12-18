@@ -222,3 +222,57 @@ def test_dry_plan_cli(tmp_path, capsys, monkeypatch):
     assert estimate["projected_worker_hours"] is None
     assert estimate["missing_costs"] == estimate["videos"]
     assert not list(tmp_path.iterdir())
+
+
+def test_history_reset_is_separate_from_identity_and_branches(design, tmp_path):
+    config, schedules = design
+    config["branch_history"] = "reset"
+    root, manifest = prepare(config, schedules, base=tmp_path, test=True)
+    run(root, manifest, backend_factory=FakeFlow)
+    _, records, _ = collect(root)
+    outputs = {}
+    for rec in records:
+        t = rec["task"]
+        assert t["reset_history"] == (t["role"] in {"branch", "reset"})
+        assert rec["timing"]["nfe"] == t["nfe"]
+        if t["method"] == "T" and t["parent"] == 0:
+            outputs[t["role"]] = rec["rgb_hash"]
+    assert outputs["identity"] == outputs["ordinary"]
+    assert outputs["reset"] != outputs["ordinary"]
+    assert outputs["reset"] != outputs["branch"]
+    with pytest.raises(ValueError, match="identity"):
+        plan({**config, "identity": False}, schedules)
+    with pytest.raises(ValueError, match="branch_history"):
+        plan({**config, "branch_history": "typo"}, schedules)
+
+
+def test_pool_independent_replicates_and_reject_reused_seeds(design, tmp_path):
+    from scripts.contrast_sensitivity import combine
+
+    config, schedules = design
+    config["branches"] = 3
+    config["branch_history"] = "reset"
+    config["measurement"]["red_ball"] = True
+    config["analysis"]["rank_factors"] = ["track_vx", "brightness"]
+    sources = []
+    for i, strengths in enumerate(([1.0, 0.5], [1.0])):
+        cfg = {**config, "seed": 100 + i, "strengths": strengths}
+        root, manifest = prepare(cfg, schedules, base=tmp_path, test=True)
+        run(root, manifest, backend_factory=FakeFlow)
+        sources.append((root, collect(root)))
+    with pytest.raises(ValueError, match="reused"):
+        combine([sources[0], sources[0]], tmp_path / "bad")
+    dest = tmp_path / "pooled"
+    combine(sources, dest)
+    with (dest / "measurements.csv").open() as handle:
+        rows = list(csv.DictReader(handle))
+    assert {r["parent"] for r in rows} == {"0", "1", "2", "3"}
+    assert {r["strength"] for r in rows if r["role"] == "branch"} == {"1.0"}
+    assert all((dest / r["output"]).is_file() for r in rows)
+    assert len({(r["id"], r["factor"]) for r in rows}) == len(rows)
+    checks = json.loads((dest / "summary/contrast_sensitivity.json").read_text())
+    assert {x["total"] for x in checks["motion"]} == {4}
+    assert checks["common_conditions"] == []
+    reference = json.loads((dest / "summary/time_sensitivity.json").read_text())
+    expected = {r["factor"]: r["tau"] for r in reference if r["variant"] == "one_fewer_branch"}
+    assert all(x["tau"] == expected[x["factor"]] for x in checks["two_branches"]["times"])

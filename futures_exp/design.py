@@ -109,6 +109,9 @@ def branch_grid(points, teacher, student):
 
 def plan(config, schedules):
     grid = branch_grid(config["points"], schedules["T"][0], schedules["S"][0])
+    history = config.get("branch_history", "carry")
+    if history not in {"carry", "reset"} or (history == "reset" and not config["identity"]):
+        raise ValueError("branch_history must be carry or reset, with identity controls for reset")
     tasks = []
     for method in config["methods"]:
         for condition in config["conditions"]:
@@ -132,6 +135,8 @@ def plan(config, schedules):
                             )
                         if config["identity"]:
                             requests.append(("identity", 0, point["step"], 0.0, point["u"]))
+                        if history == "reset":
+                            requests.append(("reset", 0, point["step"], 0.0, point["u"]))
                     requests.extend(
                         ("positive", b, 0, 1.0, 0.0) for b in range(config["positive_branches"])
                     )
@@ -152,6 +157,8 @@ def plan(config, schedules):
                         branch_seed=branch_seed,
                         nfe=nfe,
                     )
+                    if history == "reset":
+                        task["reset_history"] = role in {"branch", "reset"}
                     task["id"] = digest(task)[:24]
                     tasks.append(task)
     return grid, tasks
@@ -222,6 +229,12 @@ def environment():
 def protocol(config, grid, tasks):
     a = config["analysis"]
     counts = dict(Counter(t["role"] for t in tasks))
+    history = (
+        "分岐時に UniPC の履歴を消去し、同じ時刻から低次で再始動する。"
+        "各点で履歴保持と履歴消去の無摂動対照を両方作る。"
+        if config.get("branch_history") == "reset"
+        else "分岐前の履歴を維持する。"
+    )
     return f"""# 測定前に固定した手順
 
 段階は {config["stage"]}。{config["width"]}×{config["height"]}、{config["frames"]} フレーム、
@@ -233,7 +246,9 @@ def protocol(config, grid, tasks):
   教師の計測下限以下は比を欠測とする。二値は確率も報告する。
 - H4 は教師の分岐だけで決めた τ と各手法の ρ の正の順位相関。
   生成進捗 u = (σ開始 − σ)/(σ開始 − σ終了)。主設定は λ=1、R < 0.5 の初回交差。
-  打ち切りを端点で置換しない。履歴を維持し、λ=0 と開始時の引き直しは対照に限る。
+  打ち切りを端点で置換しない。{history}λ=0 と開始時の引き直しは対照に限る。
+  順位相関の候補は {a.get("rank_factors", "補助指標を除く全因子")}。
+  {config.get("protocol_note", "")}
 - 事前指定した位置・運動・物理イベントとカメラ・色・テクスチャを対象とする。
   判定不能例の値は欠測のまま、全試行の判定可能率と破綻率を表示する。
   全枝のある親が最低 {a["min_parents"]} 件、全時刻で有効な条件の平均を用いる。

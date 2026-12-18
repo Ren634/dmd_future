@@ -114,6 +114,7 @@ def test_h2_and_h3_are_independent(a, b, rho):
         assert ratios[name] == pytest.approx(rho)
     assert ratios["diff"] == pytest.approx((rho - 1) * 2.5)
     assert next(r for r in tables["ordinal"] if r["method"] == "S")["change"] == a
+    assert next(r for r in tables["ordinal"] if r["method"] == "S")["vs_teacher"] == a - 2
     json.dumps(tables, allow_nan=False)
 
 
@@ -182,6 +183,12 @@ def test_teacher_curves_bootstrap_controls_and_sensitivities():
     tables = summarize(rows, repeats=24, seed=23, crossed=True, min_factors=4)
     assert tables == summarize(reversed(rows), repeats=24, seed=23, crossed=True, min_factors=4)
     assert len(tables["curves"]) == 5 * 3 * 2
+    restricted = summarize(rows, repeats=10, rank_factors=["1", "2", "4"])
+    assert all(r["n_factors"] == 3 for r in restricted["correlations"])
+    assert {r["omit"] for r in restricted["leave_one_out"]} == {"1", "2", "4"}
+    assert all(r["rank_factor"] == (r["factor"] in {"1", "2", "4"}) for r in restricted["times"])
+    with pytest.raises(ValueError, match="rank_factors"):
+        summarize(rows, repeats=2, rank_factors=["5"])
     assert len(tables["matched_conditions"]) == 4
     assert all(r["conditions"] == ["X"] for r in tables["matched_conditions"])
     assert all(r["valid_rate_change"] == 0 for r in tables["residuals"])

@@ -1,0 +1,41 @@
+extends: common.yaml
+stage: contrast
+reason: 前回の全区間追跡の失敗と分岐時の履歴干渉を受け、赤い球と模様のある背景を指定した第2版の4条件を独立の親乱数で測る。短い動画で追跡可能率を確保し、両強度と時刻ごとの無摂動対照を優先する
+protocol_note: >-
+  位置は先頭フレーム、初速は先頭5フレーム。主な運動因子 track_vx, track_vy は球と背景を連続して5フレーム以上追えた最長区間（同長なら先頭）での背景補正済み線形回帰係数。
+  背景の速度も同区間で測る。画面座標のみの速度は補助指標。赤成分が他の2色より32階調以上かつフレーム最大差の28%以上強い領域を抽出。端との接触、競合する球、背景未確定、カットは除外する。
+  H3 は R03 と R02 の track_speed の平均差とその教師との差。track_speed は上記2成分から求めた速さ。H4 ではその重複とRGBの重複を避ける。
+  感度分析では有効親数の下限を3に上げる。T と S の双方で判定できた親でも分散比を求め、教師の全時刻が揃う共通条件がある場合は同条件の順位相関も調べる。
+  速さが4画素毎秒を超える割合を条件ごとに補足する。速度と位置は幅または高さで正規化する。
+  既定の20条件とは別集計。少数条件のため探索的とする。
+seed: 20261219
+frames: 25
+models:
+  teacher_steps: 18
+prompts: contrast-prompts.yaml
+conditions: [R01, R02, R03, B01]
+parents: 8
+points: [0.01, student, 0.15, 0.35, 0.65, 0.90]
+branches: 3
+branch_history: reset
+measurement:
+  red_ball: true
+  min_confidence: 0.4
+  min_bg_points: 6
+analysis:
+  rank_factors: [track_vx, track_vy, x0, y0, camera_vx, camera_vy, brightness, hf_ratio]
+  floors:
+    x0: 0.00001526
+    y0: 0.00001526
+    dx: 0.00003052
+    dy: 0.00003052
+    vx: 0.00024414
+    vy: 0.00024414
+    speed: 0.00024414
+    track_vx: 0.00006104
+    track_vy: 0.00006104
+    track_speed: 0.00006104
+    camera_vx: 0.00001526
+    camera_vy: 0.00001526
+    fall_time: 0.00390625
+    contact_time: 0.00390625

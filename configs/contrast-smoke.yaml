@@ -1,0 +1,9 @@
+extends: contrast.yaml
+stage: smoke
+conditions: [R91, F91]
+parents: 2
+points: [0.01, 0.65]
+branches: 2
+strengths: [1.0]
+reason: 本測定と異なる2条件で赤球の検出と履歴消去の対照を確認する。
+protocol_note: 本測定の前にコスト、再開一致、計測可能性のみ確認する。

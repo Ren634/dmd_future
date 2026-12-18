@@ -268,3 +268,26 @@ def test_fastgen_distributed_checkpoint_key_and_shape_validation(tmp_path):
         _load_student(nn.Linear(1, 3), archive)
     with pytest.raises(ValueError, match="transformer.bias"):
         _load_student(nn.Linear(3, 1, bias=False), archive)
+
+
+def test_unipc_reset_restarts_at_current_sigma_without_old_corrector(fake):
+    diffusers = pytest.importorskip("diffusers")
+    net, state = fake
+    net.scheduler = diffusers.UniPCMultistepScheduler(
+        use_flow_sigmas=True, prediction_type="flow_prediction", flow_shift=5
+    )
+    net.scheduler.set_timesteps(50)
+    net.sigmas, net.timesteps = schedule({}, "T")
+    state.update(sigmas=net.sigmas, timesteps=net.timesteps)
+    x = torch.ones(1, 2, 2, 2)
+    velocity = torch.full_like(x, 0.1)
+    for i in range(5):
+        x = net.step(x, velocity, i, state)
+    changed = x + 2
+    stale = net.step(changed, velocity, 5, deepcopy(state))
+    state["history"].clear()
+    restarted = net.step(changed, velocity, 5, state)
+    assert state["history"]["_step_index"] == 6
+    assert state["history"]["this_order"] == 1
+    torch.testing.assert_close(restarted, changed + (net.sigmas[6] - net.sigmas[5]) * velocity)
+    assert (restarted - stale).abs().mean() > 1.9

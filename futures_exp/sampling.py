@@ -70,6 +70,10 @@ def sample(model, task, prompt, initial, root, grid, features):
             torch.save({"x": x, "state": state, "step": i, "parent": parent}, temp)
             os.replace(temp, path)
             path.with_suffix(".sha256").write_text(checksum(path))
+        if i == start and task.get("reset_history"):
+            # Keep the schedule, location and text. UniPC initializes at this
+            # timestep without correcting the new sample from the old path.
+            state["history"].clear()
         if i == start and role == "branch":
             velocity, _ = model.predict(x, i, state)
             nfe += model.metadata["nfe_per_step"]

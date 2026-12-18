@@ -62,8 +62,39 @@ def _candidates(rgb, gray) -> list[_Blob]:
     return unique
 
 
-def _track(frames, gray, count, threshold) -> tuple[np.ndarray, ...]:
-    """Associate by predicted location, size and colour. Never reassign after a gap."""
+def _red_ball(rgb) -> list[_Blob]:
+    """Find the dominant red silhouette in the single-ball contrast protocol."""
+    h, w = rgb.shape[:2]
+    red = cv2.subtract(rgb[:, :, 0], np.maximum(rgb[:, :, 1], rgb[:, :, 2]))
+    level = max(32, 0.28 * float(red.max()))
+    mask = cv2.morphologyEx(
+        (red >= level).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)
+    )
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return []
+    ranked = sorted(contours, key=cv2.contourArea, reverse=True)
+    contour = ranked[0]
+    area = cv2.contourArea(contour)
+    x, y, bw, bh = cv2.boundingRect(contour)
+    if (
+        min(x, y, w - x - bw, h - y - bh) < 1
+        or min(bw, bh) < max(6, min(w, h) * 0.035)
+        or area < 0.45 * bw * bh
+        or (len(ranked) > 1 and cv2.contourArea(ranked[1]) > 0.4 * area)
+    ):
+        return []
+    moments = cv2.moments(contour)
+    xy = np.array([moments["m10"], moments["m01"]]) / moments["m00"]
+    radius = (bw + bh) / 4
+    score = min(1, area / (np.pi * radius**2)) * min(bw, bh) / max(bw, bh)
+    center = rgb[y + bh // 4 : y + bh - bh // 4, x + bw // 4 : x + bw - bw // 4]
+    color = np.median(center.reshape(-1, 3), axis=0)
+    return [_Blob(xy, radius, color, float(score))]
+
+
+def _track(frames, gray, count, threshold, red_ball) -> tuple[np.ndarray, ...]:
+    """Associate by predicted location, size and colour. Gaps break trajectories."""
     n, h, w = gray.shape
     tracks = np.full((count, n, 2), np.nan)
     radii = np.full((count, n), np.nan)
@@ -71,25 +102,33 @@ def _track(frames, gray, count, threshold) -> tuple[np.ndarray, ...]:
     confidence = np.zeros((count, n))
     original: list[_Blob] = []
     for i, (rgb, mono) in enumerate(zip(frames, gray)):
-        blobs = _candidates(rgb, mono)
-        if i == 0:
+        blobs = _red_ball(rgb) if red_ball else _candidates(rgb, mono)
+        new = i == 0 or (red_ball and not np.isfinite(tracks[0, i - 1]).all())
+        if new:
             original = sorted(blobs[:count], key=lambda b: b.xy[0])
         for k, first in enumerate(original):
-            if i == 0:
+            if new:
                 target, score = first, first.confidence
             else:
                 prev = tracks[k, i - 1]
                 if not np.isfinite(prev).all() or not blobs:
                     continue
-                predicted = prev if i == 1 else 2 * prev - tracks[k, i - 2]
+                predicted = prev
+                if i > 1 and np.isfinite(tracks[k, i - 2]).all():
+                    predicted = 2 * prev - tracks[k, i - 2]
                 scores = []
                 for b in blobs:
                     distance = np.linalg.norm(predicted - b.xy) / max(
                         first.radius * 2, min(h, w) * 0.08
                     )
-                    mismatch = np.linalg.norm(first.color - b.color) / 130 + abs(
-                        np.log(b.radius / first.radius)
-                    )
+                    if red_ball:
+                        # The colour mask already enforces target identity. Allow
+                        # gradual scale changes, but reject abrupt size jumps.
+                        mismatch = abs(np.log(b.radius / radii[k, i - 1]))
+                    else:
+                        mismatch = np.linalg.norm(first.color - b.color) / 130 + abs(
+                            np.log(b.radius / first.radius)
+                        )
                     scores.append(b.confidence * np.exp(-0.5 * distance**2 - mismatch))
                 j = int(np.argmax(scores))
                 target, score = blobs[j], scores[j]
@@ -100,18 +139,18 @@ def _track(frames, gray, count, threshold) -> tuple[np.ndarray, ...]:
             tracks[k, i] = target.xy
             radii[k, i] = target.radius
             confidence[k, i] = score
-            cv2.circle(
-                masks[i], tuple(np.rint(target.xy).astype(int)), int(1.6 * target.radius + 3), 0, -1
-            )
+            margin = (1.3 if red_ball else 1.6) * target.radius + 3
+            cv2.circle(masks[i], tuple(np.rint(target.xy).astype(int)), int(margin), 0, -1)
     return tracks, radii, masks, confidence
 
 
-def _camera(gray, masks, min_points):
-    """Estimate cumulative first-to-current similarities on background inliers."""
+def _camera(gray, masks, min_points, check_spread):
+    """Accumulate background similarities within each uninterrupted segment."""
     transforms = [np.eye(3)]
+    breaks = []
     counts, fractions = [], []
     for prev, curr, mask0, mask1 in zip(gray, gray[1:], masks, masks[1:]):
-        p = cv2.goodFeaturesToTrack(prev, 180, 0.015, 5, mask=mask0)
+        p = cv2.goodFeaturesToTrack(prev, 180, 0.005 if check_spread else 0.015, 5, mask=mask0)
         affine, nin, n = None, 0, 0
         if p is not None and len(p) >= min_points:
             q, status, _ = cv2.calcOpticalFlowPyrLK(
@@ -121,6 +160,11 @@ def _camera(gray, masks, min_points):
             h, w = prev.shape
             valid = (status[:, 0] == 1) & (x >= 0) & (y >= 0) & (x < w) & (y < h)
             valid[valid] &= mask1[y[valid], x[valid]] > 0
+            if check_spread:
+                back, ok, _ = cv2.calcOpticalFlowPyrLK(
+                    curr, prev, q, None, winSize=(11, 11), maxLevel=2
+                )
+                valid &= (ok[:, 0] == 1) & (np.linalg.norm(back - p, axis=2)[:, 0] <= 1.0)
             n = int(valid.sum())
             if n >= min_points:
                 affine, inliers = cv2.estimateAffinePartial2D(
@@ -128,6 +172,10 @@ def _camera(gray, masks, min_points):
                 )
                 if affine is not None:
                     nin = int(inliers.sum())
+                    if check_spread and nin >= min_points:
+                        points = p[valid][inliers[:, 0] > 0, 0]
+                        if np.any(np.ptp(points, axis=0) < 0.2 * np.array([w, h])):
+                            affine = None
         counts.append(nin)
         fractions.append(nin / n if n else 0.0)
         if (
@@ -136,9 +184,13 @@ def _camera(gray, masks, min_points):
             or fractions[-1] < 0.6
             or not 0.7 < np.linalg.det(affine[:, :2]) < 1.4
         ):
-            break
-        transforms.append(np.vstack((affine, (0.0, 0.0, 1.0))) @ transforms[-1])
-    return np.array(transforms), counts, fractions
+            breaks.append(len(transforms))
+            if not check_spread:
+                break
+            transforms.append(np.eye(3))
+        else:
+            transforms.append(np.vstack((affine, (0.0, 0.0, 1.0))) @ transforms[-1])
+    return np.array(transforms), counts, fractions, breaks
 
 
 def _appearance(gray, masks):
@@ -149,6 +201,8 @@ def _appearance(gray, masks):
     ratios, levels = [], []
     for frame, mask in zip(gray, masks):
         visible = mask > 0
+        if not visible.any():
+            return None, None
         mean = frame[visible].mean()
         levels.append(mean / 255)
         # Taper the transition at the boundary of the foreground exclusion.
@@ -225,6 +279,7 @@ def measure(frames, fps, condition_id, *, settings=None):
         "min_bg_points": 6,
         "initial_frames": 5,
         "known_static_camera": False,
+        "red_ball": False,
         "floor_y_px": None,
     }
     if unknown := set(settings or {}) - cfg.keys():
@@ -247,10 +302,15 @@ def measure(frames, fps, condition_id, *, settings=None):
     cut = bool(motion.max() > cfg["cut_threshold"])
     frozen = bool(motion.max() == 0)
     multi = condition_id.startswith("C")
+    if cfg["red_ball"] and multi:
+        raise ValueError("red_ball requires a single object")
     tracks, radii, masks, confidence = _track(
-        frames, gray, 2 if multi else 1, cfg["min_confidence"]
+        frames, gray, 2 if multi else 1, cfg["min_confidence"], cfg["red_ball"]
     )
-    transforms, counts, fractions = _camera(gray, masks, cfg["min_bg_points"])
+    transforms, counts, fractions, breaks = _camera(
+        gray, masks, cfg["min_bg_points"], cfg["red_ball"]
+    )
+    prefix_end = breaks[0] if breaks else n
     flags = []
     if cut:
         flags.append("cut")
@@ -258,7 +318,7 @@ def measure(frames, fps, condition_id, *, settings=None):
         flags.append("frozen")
     if not np.isfinite(tracks).all():
         flags.append("track_lost_or_occluded")
-    if len(transforms) < n:
+    if breaks:
         flags.append("insufficient_background")
     if n < cfg["min_frames"]:
         flags.append("too_short")
@@ -267,6 +327,7 @@ def measure(frames, fps, condition_id, *, settings=None):
         "confidence": confidence[0].tolist(),
         "bg_points": counts,
         "bg_inlier_fraction": fractions,
+        "bg_breaks": breaks,
         "flags": flags,
         "broken": cut or frozen,
         "rgb_thumbnail": np.mean(
@@ -321,7 +382,7 @@ def measure(frames, fps, condition_id, *, settings=None):
 
     extent = np.array([w, h])
     center = extent / 2
-    camera_error = "cut" if cut else "insufficient_background" if len(transforms) < n else ""
+    camera_error = "cut" if cut else "insufficient_background" if breaks else ""
     if not bg_valid:
         camera_error = "no_foreground_mask"
     mat = transforms[-1, :2]
@@ -337,13 +398,70 @@ def measure(frames, fps, condition_id, *, settings=None):
         (f for f in flags if f != "insufficient_background" or not cfg["known_static_camera"]), ""
     )
     corrected = tracks[0].copy()
-    if not error and not cfg["known_static_camera"]:
-        corrected = np.einsum(
-            "ijk,ik->ij", np.linalg.inv(transforms)[:, :2], np.c_[tracks[0], np.ones(n)]
+    if not cfg["known_static_camera"]:
+        last = prefix_end
+        corrected[:last] = np.einsum(
+            "ijk,ik->ij",
+            np.linalg.inv(transforms[:last])[:, :2],
+            np.c_[tracks[0, :last], np.ones(last)],
         )
-    start_n = min(cfg["initial_frames"], n)
-    fitted = np.polyfit(np.arange(start_n) / fps, corrected[:start_n] / extent, 1)
-    vx, vy = fitted[0]
+        corrected[last:] = np.nan
+    # A late occlusion or camera failure must not erase a fully observed
+    # initial velocity. Never shorten the fit window to rescue a missing value.
+    start_n = cfg["initial_frames"]
+    initial_error = ""
+    if n < max(start_n, cfg["min_frames"]):
+        initial_error = "too_short"
+    elif np.any(motion[: start_n - 1] > cfg["cut_threshold"]):
+        initial_error = "cut"
+    elif frozen:
+        initial_error = "frozen"
+    elif not np.isfinite(tracks[0, :start_n]).all():
+        initial_error = "track_lost_or_occluded"
+    bg_error = "insufficient_background" if prefix_end < start_n else ""
+    velocity_error = initial_error or ("" if cfg["known_static_camera"] else bg_error)
+    time = np.arange(start_n) / fps
+    vx, vy = np.nan, np.nan
+    if not velocity_error:
+        vx, vy = np.polyfit(time, corrected[:start_n] / extent, 1)[0]
+    if cfg["red_ball"]:
+        # Choose by duration only, earliest on ties. Do not connect runs of
+        # detections across an occlusion, a cut or a failed camera estimate.
+        visible = np.isfinite(tracks[0]).all(axis=1)
+        start = end = left = 0
+        for i, seen in enumerate(visible):
+            if not seen:
+                left = i + 1
+                continue
+            if i in breaks:
+                left = i
+            if i + 1 - left > end - start:
+                start, end = left, i + 1
+        failure = "cut" if cut else "frozen" if frozen else ""
+        if not failure and end - start < cfg["min_frames"]:
+            failure = (
+                "short_visible_track" if visible.sum() < cfg["min_frames"] else "fragmented_track"
+            )
+        diagnostics["track_window"] = None if failure else [start, end]
+        ball = camera = screen = np.full(2, np.nan)
+        if not failure:
+            xy = tracks[0, start:end]
+            relative = transforms[start:end] @ np.linalg.inv(transforms[start])
+            stable = np.einsum(
+                "ijk,ik->ij", np.linalg.inv(relative)[:, :2], np.c_[xy, np.ones(len(xy))]
+            )
+            t = np.arange(end - start) / fps
+            ball = np.polyfit(t, stable / extent, 1)[0]
+            camera = np.polyfit(t, (relative[:, :2] @ np.r_[center, 1]) / extent, 1)[0]
+            screen = np.polyfit(t, xy / extent, 1)[0]
+        for prefix, group, slopes in [
+            ("track", "physical", ball),
+            ("camera", "control", camera),
+            ("screen", "aux", screen),
+        ]:
+            for axis, unit, val in zip("xy", ["width/s", "height/s"], slopes, strict=True):
+                record(f"{prefix}_v{axis}", group, unit, val, reason=failure)
+        record("track_speed", "physical", "frame/s", np.linalg.norm(ball), reason=failure)
     dx, dy = delta = (corrected[-1] - corrected[0]) / extent
     length = np.linalg.norm(delta)
     for name, unit, value in (
@@ -353,7 +471,9 @@ def measure(frames, fps, condition_id, *, settings=None):
         ("dx", "width", dx),
         ("dy", "height", dy),
     ):
-        record(name, "physical", unit, value, reason=error)
+        record(
+            name, "physical", unit, value, reason=error if name in ("dx", "dy") else velocity_error
+        )
     px = cfg["contact_px"]
     uncertain = np.linalg.norm(delta * extent) <= px
     for name, component in (("direction_sin", dy), ("direction_cos", dx)):

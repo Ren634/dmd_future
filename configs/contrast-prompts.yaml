@@ -1,0 +1,34 @@
+R91:
+  prompt: "A single small, bright red rubber ball rolling on a pale gray tiled floor, seen from above. A wide shot from a tripod. The entire red ball is visible with plenty of empty floor around it throughout the clip. Realistic clean daylight video, stationary camera."
+  camera: fixed
+  specified: false
+F91:
+  prompt: "Side view of a bright red ball bouncing in front of a light grey brick wall on a concrete floor. One small red ball fully visible in the middle of a wide shot. The tripod camera is fixed, showing the same wall and floor the entire time."
+  camera: fixed
+  specified: false
+R92:
+  prompt: "A bright red ball rolls rapidly across a light gray paving stone courtyard. Overhead wide shot, the single ball is fully visible as it travels across the stone tiles. Fast action in real time, locked camera, continuous shot."
+  camera: fixed
+  specified: true
+B92:
+  prompt: "A single bright red rubber ball keeps bouncing up and down on a gray concrete playground in front of a pale brick wall. Wide side view, fixed camera, the entire ball moves within the frame. Fast action in real time."
+  camera: fixed
+  specified: false
+R01:
+  prompt: "A single small bright red rubber ball rolls across a light gray tiled floor. A wide view from directly above. The entire red ball is visible near the center with plenty of empty floor around it throughout the clip. Daylight, fixed camera, continuous shot."
+  camera: fixed
+  specified: false
+R02:
+  prompt: "A single small bright red rubber ball rolls slowly across a light gray tiled floor. A wide view from above at a slight angle. The entire red ball is visible near the center with plenty of empty floor around it throughout the clip. Daylight, fixed camera, continuous shot."
+  camera: fixed
+  specified: true
+  pair: speed
+R03:
+  prompt: "A single small bright red rubber ball rolls quickly across a light gray tiled floor. A wide view from above at a slight angle. The entire red ball is visible near the center with plenty of empty floor around it throughout the clip. Daylight, fixed camera, continuous shot."
+  camera: fixed
+  specified: true
+  pair: speed
+B01:
+  prompt: "A single small bright red rubber ball drops and bounces on a light gray tiled floor in front of a pale brick wall. Wide side view. The entire red ball is visible with plenty of space around it throughout the clip. Daylight, fixed camera, continuous shot."
+  camera: fixed
+  specified: false

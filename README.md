@@ -43,8 +43,51 @@ USE_GPU=1 ./in-env uv run --extra wan -m futures_exp run --config configs/smoke.
 | `small.yaml` | 4 | 5 | 4 | 3 | 256×256 | 追跡性能と時間分解能の確認 |
 | `pilot.yaml` | 20 | 8 | 6 | 3 | 256×256 | 予備実験 |
 | `reference.yaml` | 4 | 5 | 4 | 3 | 832×480 | 公開解像度の別集計 |
+| `contrast-smoke.yaml` | 2 | 2 | 2 | 2 | 256×256 | 赤い球の追跡、履歴消去、費用の確認 |
+| `contrast.yaml` | 4 | 8 | 6 | 3 | 256×256 | 第2版の探索的実験。25フレームで運動と外観を比較 |
 
 共通設定は [configs/common.yaml](configs/common.yaml)、プロンプト本文と文言対・カメラ・指定有無は [configs/prompts.yaml](configs/prompts.yaml) にあります。標準は81フレーム、16 fps。主設定の予備実験は通常640本、λ=1 の分岐2,880本で、既定ではさらに λ=0.5 の感度分析2,880本、無摂動960本、開始時引き直し320本を計画します。設定変更時は別 YAML で `extends: pilot.yaml` と `reason` を指定し、変更する項目だけを上書きできます。辞書の上書きは1階層です。
+
+### 赤い球を用いた第2版の実験
+
+[実験報告 PDF](reports/2026-12-18-contrast.pdf) に、4 条件 × 16 親での結果と独立反復、欠測の感度分析をまとめました。
+区間速度の判定数は教師 35 / 64 本、学生 63 / 64 本です。分散比は判定できた動画についての探索的な推定です。
+
+旧条件では、球の画面外への移動や背景推定の失敗で全区間の速度が欠測になりました。
+また UniPC の補正が分岐前の状態を使うため、再ノイズ化の影響が直後に大幅に減衰しました。
+従来の設定は比較用に残し、第2版では [専用プロンプト](configs/contrast-prompts.yaml) と別の親乱数を使います。
+同じ R01 などの ID でも、従来の実験と標本を混ぜません。
+
+```bash
+./in-env uv run --extra wan -m scripts.check_contrast --config configs/contrast.yaml --output runs/contrast-check/calibration.json
+USE_GPU=1 ./in-env uv run --extra wan -m futures_exp run --config configs/contrast-smoke.yaml --run-dir runs/contrast-smoke-01
+./in-env uv run -m futures_exp analyze --run-dir runs/contrast-smoke-01
+./in-env uv run -m futures_exp plan --config configs/contrast.yaml --cost-from runs/contrast-smoke-01
+for i in 0 1; do
+  USE_GPU=1 CUDA_VISIBLE_DEVICES=$i OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false \
+    ./in-env uv run --extra wan -m futures_exp run --config configs/contrast.yaml \
+    --resume --run-dir runs/contrast-01 --shards 2 --shard "$i" >"runs/contrast-01-$i.log" 2>&1 &
+done
+wait
+./in-env uv run -m futures_exp analyze --run-dir runs/contrast-01
+```
+
+主設定の独立反復は [contrast-replication.yaml](configs/contrast-replication.yaml) を使います。4条件に各8親を追加し、両実験で共通の通常生成、λ=1 の分岐と対照を統合します。1枚で実行する場合のコマンドを示します。2枚では上のループで設定と run 名を置き換えます。
+
+```bash
+./in-env uv run -m futures_exp plan --config configs/contrast-replication.yaml --cost-from runs/contrast-smoke-01
+USE_GPU=1 ./in-env uv run --extra wan -m futures_exp run --config configs/contrast-replication.yaml --run-dir runs/contrast-replication-01
+./in-env uv run -m futures_exp analyze --run-dir runs/contrast-replication-01
+./in-env uv run -m scripts.contrast_sensitivity --run-dir runs/contrast-01 --replication runs/contrast-replication-01 --output runs/contrast-pooled
+```
+
+統合処理は両実験のモデルと時刻列、プロンプト、ソースのハッシュ、初期ノイズの独立性を確認します。元の動画は複製せず、教師の特徴を相対リンクで参照します。再集計には両方の run を保存してください。`sources.json` は親番号の対応表です。`summary/contrast_sensitivity.json` に、教師と学生の両方で判定できた親、最低3親、3枝中の有効な先頭2枝、全候補で共通の条件と決定時刻を測れた因子で共通の条件、履歴消去の影響、速度の閾値別の件数を保存します。独立反復のない λ=0.5 との比較は初回の8親に限定します。
+
+- 旧実験の途中状態がある場合、`USE_GPU=1 ./in-env uv run --extra wan -m scripts.check_contrast --history runs/small-01 --output runs/contrast-check/retention.json` で各条件の親0・1、枝0を監査できます。分岐後1ステップの潜在差の L2 ノルムを、更新前の摂動ノルムで割ります。対照も同じ履歴処理に揃えます。
+- `branch_history: reset` では各分岐時点で UniPC の過去の予測と補正履歴だけを空にし、同じ時刻から低次で再始動します。通常の無摂動再開（`identity`）と、無摂動で履歴だけを消す再開（`reset`）を各時点に別々に保存します。どちらも R と ρ の標本から除きます。
+- `measurement.red_ball` は赤い球1個を想定します。冒頭5フレームの速度 `vx, vy` と全区間の変位 `dx, dy` を別々に判定します。`track_vx, track_vy` は球と背景を連続5フレーム以上追えた最長区間の背景補正後の回帰係数です。同長なら最初の区間を採用し、時刻範囲を `diagnostics.track_window` に半開区間で記録します。`track_speed` はこの2成分のノルムで、往復運動では相殺が生じます。
+- 背景の対応点は球を除き、往復誤差1画素以内、RANSAC 内点6個以上、内点率60%以上、両軸で画面の20%以上の広がりを求めます。背景の速度 `camera_vx, camera_vy` と補正前の補助指標 `screen_vx, screen_vy` も同じ区間を使います。途中の欠測をまたいで変位を求めません。
+- H4 の候補は `analysis.rank_factors` で事前指定します。打ち切りと欠測は相関から外します。H3 の `ordinal.json` では R03 と R02 の文言への平均応答差に加え、同じ再標本化で教師との差 `vs_teacher` を計算します。
 
 ### 小バッチ・再開・再集計
 

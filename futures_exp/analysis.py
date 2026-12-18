@@ -72,7 +72,11 @@ def check_teacher_prediction(root, manifest, records, times):
     validation = n - 2 * holdout
     scores, crossings = [], []
     threshold = manifest["config"]["analysis"]["prediction_gain"]
-    main = {r["factor"]: r["tau"] for r in times if r["strength"] == 1 and r["group"] != "aux"}
+    main = {
+        r["factor"]: r["tau"]
+        for r in times
+        if r["strength"] == 1 and r.get("rank_factor", r["group"] != "aux")
+    }
     labels = [{f["factor"]: f["value"] for f in r["rows"] if f["valid"]} for r in teacher]
     for point in manifest["grid"]:
         estimates = []
@@ -165,6 +169,7 @@ def report(manifest, records, tables):
         f"検証済み {len(records)} / {total} 件。通常動画は {dict(groups)}。",
         (
             f"分岐 {branch_counts['branch']} 件、無摂動 {branch_counts['identity']} 件、"
+            f"無摂動・履歴消去 {branch_counts['reset']} 件、"
             f"開始時の引き直し {branch_counts['positive']} 件。保存済み動画の NFE は {summary['observed_nfe']}。"
         ),
         (
@@ -225,7 +230,11 @@ def report(manifest, records, tables):
     controls = tables.get("controls", [])
     if controls:
         lines.extend(["", "### 教師の分岐対照", ""])
-        for role, description in [("positive", "開始時引き直し"), ("identity", "無摂動再開")]:
+        for role, description in [
+            ("positive", "開始時引き直し"),
+            ("identity", "無摂動再開"),
+            ("reset", "無摂動・履歴消去"),
+        ]:
             matched = [r for r in controls if r["role"] == role and r["same_rgb"] is not None]
             if matched:
                 same = sum(r["same_rgb"] for r in matched)
@@ -296,7 +305,7 @@ def analyze(root: Path):
         t = rec["task"]
         if t["role"] == "ordinary":
             thumbs[t["method"], t["condition"]].append(rec["diagnostics"]["rgb_thumbnail"])
-        elif t["role"] in {"identity", "positive"}:
+        elif t["role"] in {"identity", "reset", "positive"}:
             parent = parents.get(t["parent_seed"])
             tables["controls"].append(
                 {
