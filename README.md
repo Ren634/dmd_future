@@ -20,7 +20,60 @@
 CPU のテストでは実験用の重みを取得しません。`wan` 追加依存には Diffusers と Transformers が入っており、UniPC の履歴復元とプロンプト処理のテストにも使います。
 合成テストは pytest の一時ディレクトリ内だけに動画・集計・図を作成します。
 
-## 後日実験を始めるとき
+## Wan2.2 と FastWan2.2 の少数例による再検証
+
+[教師](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B-Diffusers) と
+[生徒](https://huggingface.co/FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers)
+の T2V を、赤い球が転がる1条件、同じ初期ノイズ4組で比較します。双方の公開ライセンスは Apache-2.0 です。
+生成条件と採否基準は [fastwan.yaml](configs/fastwan.yaml)、固定 revision と SHA-256 は
+[fastwan-weights.json](configs/fastwan-weights.json) にあります。以前の Wan2.1 の測定とは分けて集計します。
+
+[2026年12月18日の再検証報告（PDF）](reports/2026-12-18-fastwan.pdf) に全4組の軌跡と観察結果を載せました。
+長区間の速度を測れたのは教師・生徒ともに1本ずつで、該当seedが異なりました。
+中央1秒で両方を追えたのは2組です。速度の分散比は推定していません。
+
+両者は UMT5、tokenizer、VAE を共有します。教師には Diffusers の WanPipeline と UniPC 50 ステップ、
+CFG 5、shift 5 を使います。教師の負のプロンプトは FastWan の例と同文の英語版です。
+生徒は Diffusers の WanTransformer3DModel と
+[FastVideo の CUDA 用 DMD 更新](https://github.com/hao-ai-lab/FastVideo/blob/4c41c999980f4597d768342d5be3dd7dcd5d25b9/fastvideo/pipelines/basic/wan/stages/dmd.py)
+を組み合わせています。入力時刻は 1000、757、522 で CFG はありません。
+独立した学習用の全1000点の表（shift 8）から最寄りの σ を求め、各回でクリーンな潜在表現を推定します。
+最初の2回は次の σ で新しいガウスノイズを加えます。この追加乱数も生徒の分散に含まれます。
+両群とも UMT5 と DiT は BF16、VAE は FP32、1280×704、121フレーム、24 fps です。
+
+```bash
+mkdir -p weights
+./in-env uv run --extra wan hf download Wan-AI/Wan2.2-TI2V-5B-Diffusers \
+  --revision b8fff7315c768468a5333511427288870b2e9635 \
+  --include 'model_index.json' 'text_encoder/*' 'tokenizer/*' 'transformer/*' 'vae/*' 'scheduler/*' \
+  --local-dir weights/Wan2.2-TI2V-5B-Diffusers
+./in-env uv run --extra wan hf download FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers \
+  --revision 3e187042a324f6f5fb68fd22110a78725253de8f \
+  --include 'model_index.json' 'transformer/*' --local-dir weights/FastWan2.2-TI2V-5B-FullAttn-Diffusers
+curl -fsSL https://raw.githubusercontent.com/csy2077/data-forcing-distillation/de6416cac1e06562d29aaf96a13bb0ab99099cdf/scripts/inference/prompts/negative_prompt.txt \
+  -o weights/negative_prompt.txt
+USE_GPU=1 ./in-env uv run --extra wan python -m scripts.fastwan T 1024
+USE_GPU=1 ./in-env uv run --extra wan python -m scripts.fastwan S 1024
+# 最初の1組を確認後、残りの3組を生成
+USE_GPU=1 ./in-env uv run --extra wan python -m scripts.fastwan T 1025 1026 1027
+USE_GPU=1 ./in-env uv run --extra wan python -m scripts.fastwan S 1025 1026 1027
+./in-env uv run --extra wan python -m scripts.fastwan_analysis
+```
+
+出力先は `runs/fastwan-pilot/` です。両スクリプトで `--out` を指定できます。
+各動画の `T-1024.mp4` 等は可逆 RGB、同名の JSON は計測結果、PT は復号前の潜在表現です。
+再実行時は同じ設定の保存済み結果を照合して再利用します。集計は全組の動画と初期ノイズを照合し、
+`summary.json` に教師・生徒の順で各値と推定結果を保存します。教師の途中の推定値は同じ親軌道から採取しており、
+独立な分岐や決定時刻の推定には使いません。
+
+主解析は球と背景が97フレーム以上連続して追えた場合に限ります。生徒の生成後、画面外に出る影響を
+調べるため、全動画の中央1秒（0始まりで48〜72番の全25フレーム）を同じ方法で再測定しました。
+この事後解析を `post_hoc_central_second_vx` に分け、主解析の欠測は補いません。
+MP4 の復号結果が計測時の RGB と全画素一致するかも確認します。
+教師の保存済みクリーン推定値も復号する場合は、集計コマンドの先頭に `USE_GPU=1`、
+末尾に `--teacher-progress` を付けます。独立な追加生成はありません。
+
+## Wan2.1 の実験を始めるとき
 
 重みの取得方法、固定 revision、ライセンス、公式動画実装との照合内容は [WAN.md](WAN.md) にあります。
 `USE_GPU=1` は Singularity に `--nv` を渡します。割り当て済みの GPU だけを使用してください。

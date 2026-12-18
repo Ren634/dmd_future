@@ -1,0 +1,49 @@
+condition: R22
+prompt: >-
+  Realistic live-action footage, a wide side view of a single bright red rubber ball
+  rolling steadily from left to right across a light gray stone courtyard.
+  The ball starts on the left, rolls through the center and reaches the right side
+  of the frame over five seconds. The entire ball and its soft contact shadow
+  stay visible. Textured paving stones with thin seams cover the ground.
+  A pale gray brick wall stands in the background. Soft natural daylight.
+  A single continuous shot from a fixed tripod, with a stationary background.
+seeds: [1024, 1025, 1026, 1027]
+width: 1280
+height: 704
+frames: 121
+fps: 24
+teacher_steps: 50
+guidance: 5.0
+negative_sha256: 4611c91c2631d662a2071176b5ac523b2d32433f58462d5b1b161656eb2297aa
+student_steps: [1000, 757, 522]
+measurement:
+  min_frames: 97
+  red_ball: true
+  min_confidence: 0.4
+  min_bg_points: 6
+floors:
+  track_vx: 0.0000006103515625
+  track_vy: 0.0000020176911157
+  brightness: 0.0000153787005
+  hf_ratio: 0
+  motion_l1: 0
+protocol: |
+  # Wan2.2 と FastWan2.2 の少数例による再検証
+
+  R22の1条件、同一ノイズの4組のみ。先頭1組も解析に含め、失敗の差し替えはしない。
+  先頭の出力が復号できない、露出が破綻する等の場合は設定を点検してから進める。
+  各動画の球の同一性、形状、移動、画面外への逸脱、カメラ移動を目視でも確認する。
+  固定カメラと右向きの移動は生成指示であり、実現を仮定しない。
+
+  H2の主指標は背景の移動を補正した赤球の水平速度 track_vx。右が正、単位は画面幅毎秒。
+  補助は鉛直速度 track_vy、全画面の輝度と高周波比、フレーム間輝度差 motion_l1。
+  連続97フレーム以上で球と背景を追跡できた最長区間の回帰係数を使う。
+  遅い動画も残し、追跡失敗は欠測とする。片側の有効数と両側の共通数を併記。
+  有効な共通seedが3組以上で、教師の標本分散が下限を超えた場合のみ分散比を表示する。
+  下限は速度で1画素毎秒、輝度で1階調の二乗。分散差は生徒から教師を引く。
+  共通seedをペアごと2000回再標本化し、無効率と有効反復の参考区間を示す。
+  比の大小だけで仮説を採択しない。球の変形・追跡の誤り・背景の移動も解釈に含める。
+
+  教師の途中のクリーン推定値を進捗0.243と0.65に最も近い格子で記録する。
+  これは同じ通常生成の途中経過であり、独立な枝には数えない。H4の決定時刻や
+  順位相関、複数のプロンプトを要するH3、他のモデルやアダプターは今回の対象外。
